@@ -67,7 +67,7 @@
   block:
     - name: configure | Install Nginx via the official mainline repositories
       ansible.builtin.include_role:
-        name: delta4x4.webservers.nginx
+        name: adnoctem.webservers.nginx
         tasks_from: install
       tags:
         - nginx_install

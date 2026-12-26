@@ -1,11 +1,11 @@
 ---
-namespace: fmjstudios
+namespace: adnoctem
 name: encryption
 version: 0.0.1
 readme: README.md
 authors:
-  - Maximilian Gindorfer <info@fmj.dev>
-description: Ansible Collection for encryption and security (TLS, ssh, ..)
+  - Maximilian Gindorfer <info@mvprowess.com>
+description: Ansible collection for TLS certificates
 license_file: "LICENSE"
 tags:
   - encryption
@@ -16,10 +16,10 @@ tags:
   - ssh
 dependencies:
   community.general: ">=7.1.0"
-repository: http://example.com/repository
-documentation: http://docs.example.com
-homepage: https://fmj.dev
-issues: http://example.com/issue/tracker
+repository: https://github.com/adnoctem/ansible-collection-encryption
+documentation: https://github.com/adnoctem/ansible-collection-encryption
+homepage: https://github.com/adnoctem
+issues: https://github.com/adnoctem/ansible-collection-encryption/issues
 build_ignore:
   - .gitignore
   - LICENSE
