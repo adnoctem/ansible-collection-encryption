@@ -1,0 +1,27 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+# The releases the role is tested on, by distribution and codename.
+__certbot_supported_releases:
+  Debian:
+    - trixie
+  Ubuntu:
+    - noble
+    - resolute
+
+__certbot_config_dir: /etc/letsencrypt
+__certbot_cloudflare_credentials: /etc/letsencrypt/cloudflare.ini
+__certbot_deploy_hook: /etc/letsencrypt/renewal-hooks/deploy/50-ansible-reload-services
+
+# Validation does not fill in the defaults of a certificate's keys.
+__certbot_present: >-
+  {{ certbot_certificates | rejectattr('state', 'defined') | list
+     + certbot_certificates | selectattr('state', 'defined') | selectattr('state', 'equalto', 'present') | list }}
+__certbot_absent: "{{ certbot_certificates | selectattr('state', 'defined') | selectattr('state', 'equalto', 'absent') | list }}"
+__certbot_uses_cloudflare: >-
+  {{ __certbot_present | selectattr('challenge', 'defined')
+     | selectattr('challenge', 'equalto', 'dns-cloudflare') | list | length > 0 }}
+
+# A host name, optionally with a leading wildcard label.
+__certbot_domain_pattern: '^(\*\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'

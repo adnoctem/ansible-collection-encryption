@@ -1,0 +1,17 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+- name: Remove the test containers
+  ansible.builtin.import_playbook: ../resources/destroy.yml
+
+- name: Remove the Pebble container
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Remove the Pebble container
+      community.docker.docker_container:
+        name: molecule-certbot-pebble
+        state: absent
+        force_kill: true
+        keep_volumes: false

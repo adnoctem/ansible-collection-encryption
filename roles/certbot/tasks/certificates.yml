@@ -1,0 +1,55 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+- name: Create the webroots the challenges are written to
+  ansible.builtin.file:
+    path: "{{ item['webroot'] }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ __certbot_present | selectattr('webroot', 'defined') | list }}"
+  loop_control:
+    label: "{{ item['name'] }}"
+  when: item['challenge'] | default('webroot') == 'webroot'
+
+# certbot keeps a certificate that matches the request and is not due for
+# renewal, and replaces it when the domains or the key type changed.
+- name: Request the certificates
+  ansible.builtin.command:
+    argv: "{{ __certbot_argv }}"
+  register: __certbot_request
+  changed_when: __certbot_request.stdout is search('Successfully received certificate')
+  notify: Reload the services that use the certificates
+  loop: "{{ __certbot_present }}"
+  loop_control:
+    label: "{{ item['name'] }}"
+  vars:
+    __certbot_challenge: "{{ item['challenge'] | default('webroot') }}"
+    __certbot_argv: >-
+      {{ ['certbot', 'certonly', '--non-interactive', '--agree-tos', '--keep-until-expiring',
+          '--server', certbot_server, '--cert-name', item['name'], '--key-type', certbot_key_type]
+         + (['--email', certbot_email, '--no-eff-email'] if certbot_email | length > 0
+            else ['--register-unsafely-without-email'])
+         + (['--webroot', '--webroot-path', item['webroot']] if __certbot_challenge == 'webroot' else [])
+         + (['--standalone'] if __certbot_challenge == 'standalone' else [])
+         + (['--dns-cloudflare', '--dns-cloudflare-credentials', __certbot_cloudflare_credentials]
+            if __certbot_challenge == 'dns-cloudflare' else [])
+         + (item['domains'] | map('regex_replace', '^', '--domain=') | list) }}
+
+- name: Look for the certificates to delete
+  ansible.builtin.stat:
+    path: "{{ __certbot_config_dir }}/renewal/{{ item['name'] }}.conf"
+  register: __certbot_absent_state
+  loop: "{{ __certbot_absent }}"
+  loop_control:
+    label: "{{ item['name'] }}"
+
+- name: Delete the certificates marked absent
+  ansible.builtin.command:
+    argv: [certbot, delete, --non-interactive, --cert-name, "{{ item['item']['name'] }}"]
+  changed_when: true
+  loop: "{{ __certbot_absent_state['results'] | selectattr('stat.exists') | list }}"
+  loop_control:
+    label: "{{ item['item']['name'] }}"

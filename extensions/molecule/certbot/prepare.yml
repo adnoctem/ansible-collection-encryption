@@ -1,0 +1,136 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+- name: Wait for the test systems to boot
+  ansible.builtin.import_playbook: ../resources/prepare.yml
+
+# Pebble is Let's Encrypt's ACME test server. It validates the challenges
+# for real, against the test containers, and its certificates are trusted
+# nowhere. The role never contacts a production CA in the tests.
+- name: Start Pebble
+  hosts: localhost
+  gather_facts: false
+  vars:
+    __prepare_pebble_image: ghcr.io/letsencrypt/pebble:2.10.3@sha256:0c81f05db371f436c97fb894bd6d2ab8fc9c8e2ce40f8bef8a8e15941bcd75ef
+  tasks:
+    - name: Read the addresses of the test containers
+      community.docker.docker_container_info:
+        name: "{{ hostvars[item]['ansible_host'] }}"
+      register: __prepare_containers
+      loop: "{{ groups['molecule'] }}"
+
+    # Pebble resolves the test domains through its /etc/hosts: each test
+    # system answers for <host>.example and www.<host>.example.
+    - name: Start the Pebble container
+      community.docker.docker_container:
+        name: molecule-certbot-pebble
+        image: "{{ __prepare_pebble_image }}"
+        state: started
+        command: [-config, /etc/pebble/config.json]
+        env:
+          # Answer at once and accept every nonce, which keeps the run short
+          # and deterministic.
+          PEBBLE_VA_NOSLEEP: "1"
+          PEBBLE_WFE_NONCEREJECT: "0"
+        mounts:
+          - type: bind
+            source: "{{ playbook_dir }}/pebble-config.json"
+            target: /etc/pebble/config.json
+            read_only: true
+        etc_hosts: >-
+          {{ dict(__prepare_names | zip(__prepare_addresses))
+             | combine(dict(__prepare_names | map('regex_replace', '^', 'www.') | zip(__prepare_addresses))) }}
+        labels:
+          org.adnoctem.molecule.scenario: certbot
+      vars:
+        __prepare_addresses: >-
+          {{ __prepare_containers['results'] | map(attribute='container.NetworkSettings.Networks')
+             | map('dict2items') | map('first') | map(attribute='value.IPAddress') | list }}
+        __prepare_names: "{{ groups['molecule'] | map('regex_replace', '$', '.example') | list }}"
+
+    - name: Read Pebble's address
+      community.docker.docker_container_info:
+        name: molecule-certbot-pebble
+      register: __prepare_pebble
+
+    # Pebble serves its API with a certificate from its own test CA, which
+    # the test systems trust so that certbot verifies the connection.
+    - name: Copy Pebble's test CA out of its container
+      ansible.builtin.command:
+        argv: [docker, cp, "molecule-certbot-pebble:/test/certs/pebble.minica.pem", "{{ __prepare_ca }}"]
+        creates: "{{ __prepare_ca }}"
+      vars:
+        __prepare_ca: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/pebble.minica.pem"
+
+    - name: Remember Pebble's address for the test systems
+      ansible.builtin.set_fact:
+        molecule_pebble_address: "{{ (__prepare_pebble['container']['NetworkSettings']['Networks'] | dict2items | first)['value']['IPAddress'] }}"
+        molecule_pebble_ca: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/pebble.minica.pem"
+
+- name: Make the test systems reach and trust Pebble and serve a webroot
+  hosts: molecule
+  gather_facts: false
+  vars:
+    __prepare_pebble: "{{ hostvars['localhost'] }}"
+  tasks:
+    - name: Name Pebble's address
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        line: "{{ __prepare_pebble['molecule_pebble_address'] }} pebble"
+        unsafe_writes: true
+
+    - name: Install the CA tools and a web server for the webroot challenge
+      ansible.builtin.apt:
+        name: [ca-certificates, openssl, python3]
+        state: present
+        update_cache: true
+
+    # The Debian image installs Ansible with pip, and the cryptography it
+    # brings along in /usr/local shadows the distribution's, which certbot
+    # is built against. Nothing in the container needs the pip copy: the
+    # tests run Ansible from outside.
+    - name: Find a cryptography that pip installed into /usr/local
+      ansible.builtin.command:
+        argv: [python3, -c, "import cryptography; print(cryptography.__file__)"]
+      register: __prepare_cryptography
+      changed_when: false
+      failed_when: false
+
+    - name: Remove the copy pip installed
+      ansible.builtin.command:
+        argv: [python3, -m, pip, uninstall, --yes, --break-system-packages, cryptography, cffi, pycparser]
+      when: __prepare_cryptography.stdout is match('/usr/local/')
+      changed_when: true
+
+    - name: Trust Pebble's test CA
+      ansible.builtin.copy:
+        src: "{{ __prepare_pebble['molecule_pebble_ca'] }}"
+        dest: /usr/local/share/ca-certificates/pebble-minica.crt
+        mode: "0644"
+
+    - name: Update the trusted certificates
+      ansible.builtin.command:
+        cmd: update-ca-certificates
+      changed_when: true
+
+    - name: Create the webroot
+      ansible.builtin.file:
+        path: /srv/www
+        state: directory
+        mode: "0755"
+
+    # A web server that serves the webroot on port 80, as nginx would.
+    - name: Write a unit for the web server
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/molecule-web.service
+        mode: "0644"
+        content: |
+          [Service]
+          ExecStart=/usr/bin/python3 -m http.server 80 --directory /srv/www
+
+    - name: Start the web server
+      ansible.builtin.systemd_service:
+        name: molecule-web.service
+        state: started
+        daemon_reload: true

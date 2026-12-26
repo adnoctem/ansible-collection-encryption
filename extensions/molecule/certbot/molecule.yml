@@ -1,0 +1,10 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+# Everything else comes from ../config.yml. prepare and destroy add and
+# remove the Pebble container the role requests its certificates from.
+ansible:
+  playbooks:
+    prepare: prepare.yml
+    destroy: destroy.yml

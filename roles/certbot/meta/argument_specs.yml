@@ -1,0 +1,92 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+argument_specs:
+  main:
+    short_description: Request and renew TLS certificates with certbot from an ACME CA
+    description:
+      - Installs certbot from the distribution, requests the certificates in O(certbot_certificates) and keeps the
+        distribution's renewal timer running.
+      - The role requests certificates only. Web server configuration is left to the web server's role, which points to
+        the files in C(/etc/letsencrypt/live/<name>/).
+      - Supports Debian 13 and Ubuntu 24.04 and 26.04 with systemd, and stops with a message on any other system.
+    author:
+      - Ad Noctem Collective
+    options:
+      certbot_server:
+        type: str
+        default: https://acme-v02.api.letsencrypt.org/directory
+        description:
+          - The directory URL of the ACME CA, which must use HTTPS.
+          - A certificate keeps the CA it was issued by. To move one to another CA, delete it with O(certbot_certificates[].state=absent)
+            first.
+      certbot_agree_tos:
+        type: bool
+        default: false
+        description:
+          - Accept the CA's terms of service. The role stops while it is V(false) and a certificate is requested.
+      certbot_email:
+        type: str
+        default: ""
+        description:
+          - Contact address of the ACME account. Empty registers without one.
+      certbot_key_type:
+        type: str
+        choices: [ecdsa, rsa]
+        default: ecdsa
+        description:
+          - The key type of the certificates. Changing it replaces the certificate at the next run.
+      certbot_certificates:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - The certificates to request, renew or delete, each kept under C(/etc/letsencrypt/live/<name>/).
+          - A certificate that is not listed is left as it is.
+        options:
+          name:
+            type: str
+            required: true
+            description:
+              - The certificate's name in certbot, made of letters, digits, dots, hyphens and underscores.
+          domains:
+            type: list
+            elements: str
+            default: []
+            description:
+              - The names the certificate covers, the first being its subject. Changing the list replaces the certificate.
+              - A wildcard name such as C(*.example.com) needs O(certbot_certificates[].challenge=dns-cloudflare).
+          challenge:
+            type: str
+            choices: [webroot, standalone, dns-cloudflare]
+            default: webroot
+            description:
+              - V(webroot) writes the challenge into O(certbot_certificates[].webroot), which a web server on port 80
+                serves.
+              - V(standalone) answers on port 80 itself, which must be free.
+              - V(dns-cloudflare) creates a TXT record through Cloudflare's API with O(certbot_dns_cloudflare_api_token),
+                and works for hosts no CA can reach.
+          webroot:
+            type: path
+            description:
+              - The directory the web server serves for the domains on port 80. Required with V(webroot).
+          state:
+            type: str
+            choices: [present, absent]
+            default: present
+            description:
+              - V(absent) deletes the certificate, its key and its renewal configuration.
+      certbot_reload_services:
+        type: list
+        elements: str
+        default: []
+        description:
+          - The systemd services to reload, or restart when they cannot reload, after a certificate is issued or renewed.
+      certbot_dns_cloudflare_api_token:
+        type: str
+        no_log: true
+        description:
+          - A Cloudflare API token with the Zone DNS Edit permission for the zones of the certificates. It has no default
+            and is required when a certificate uses V(dns-cloudflare).
+          - It is written to C(/etc/letsencrypt/cloudflare.ini), readable by root only.

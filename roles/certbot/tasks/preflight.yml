@@ -1,0 +1,70 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+- name: Stop unless the host runs a supported release with systemd
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['service_mgr'] == 'systemd'
+      - ansible_facts['distribution_release'] in __certbot_supported_releases.get(ansible_facts['distribution'], [])
+    fail_msg: >-
+      The certbot role supports Debian 13 (trixie) and Ubuntu 24.04 (noble) and 26.04 (resolute) with systemd. This
+      host runs {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}
+      ({{ ansible_facts['distribution_release'] }}) with {{ ansible_facts['service_mgr'] }}.
+    quiet: true
+
+- name: Stop unless the CA is reached over HTTPS and its terms are accepted
+  ansible.builtin.assert:
+    that:
+      - certbot_server is match('^https://[^\s]+$')
+      - certbot_agree_tos or __certbot_present | length == 0
+      - certbot_email | length == 0 or certbot_email is match('^[^@\s]+@[^@\s]+$')
+    fail_msg: >-
+      certbot_server must be an https:// URL, certbot_email empty or an address, and requesting a certificate needs
+      certbot_agree_tos set to true after reading the CA's terms of service. Nothing was changed.
+    quiet: true
+
+- name: Stop if certificate names repeat
+  ansible.builtin.assert:
+    that:
+      - certbot_certificates | map(attribute='name') | unique | length == certbot_certificates | length
+    fail_msg: Each certificate in certbot_certificates needs a name of its own. Nothing was changed.
+    quiet: true
+
+- name: Stop if a certificate is malformed
+  ansible.builtin.assert:
+    that:
+      - item['name'] is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+      - __certbot_state == 'absent' or item['domains'] | default([]) | length > 0
+      - item['domains'] | default([]) | reject('match', __certbot_domain_pattern) | list | length == 0
+      - __certbot_challenge == 'dns-cloudflare' or item['domains'] | default([]) | select('match', '^\*') | list | length == 0
+      - __certbot_challenge != 'webroot' or __certbot_state == 'absent' or item['webroot'] | default('') is match('^/')
+    fail_msg: >-
+      Certificate {{ item['name'] }} needs a name of letters, digits, dots, hyphens and underscores, at least one
+      domain, domains that are host names, the dns-cloudflare challenge for a wildcard, and an absolute webroot with
+      the webroot challenge. Nothing was changed.
+    quiet: true
+  loop: "{{ certbot_certificates }}"
+  loop_control:
+    label: "{{ item['name'] }}"
+  vars:
+    __certbot_challenge: "{{ item['challenge'] | default('webroot') }}"
+    __certbot_state: "{{ item['state'] | default('present') }}"
+
+- name: Stop if the Cloudflare API token is missing
+  ansible.builtin.assert:
+    that:
+      - not __certbot_uses_cloudflare or certbot_dns_cloudflare_api_token | default('') | length > 0
+      - certbot_dns_cloudflare_api_token | default('') is not search('[\s]')
+    fail_msg: >-
+      A certificate uses the dns-cloudflare challenge, which needs certbot_dns_cloudflare_api_token: a Cloudflare API
+      token with the Zone DNS Edit permission. Nothing was changed.
+    quiet: true
+  no_log: true
+
+- name: Stop if a service to reload has an invalid name
+  ansible.builtin.assert:
+    that:
+      - certbot_reload_services | reject('match', '^[A-Za-z0-9][A-Za-z0-9@._:-]*$') | list | length == 0
+    fail_msg: certbot_reload_services holds names that are not systemd unit names. Nothing was changed.
+    quiet: true

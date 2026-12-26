@@ -1,0 +1,5 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# certbot runs this after it renews a certificate.
+set -eu
+exec systemctl reload-or-restart{% for service in certbot_reload_services %} '{{ service }}'{% endfor %}

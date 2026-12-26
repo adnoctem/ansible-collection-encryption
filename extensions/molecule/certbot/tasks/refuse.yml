@@ -1,0 +1,25 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+# Included by ../verify.yml for each input the role must refuse.
+- name: Apply the role with input it must refuse
+  block:
+    - name: Apply the role
+      ansible.builtin.include_role:
+        name: adnoctem.encryption.certbot
+      vars:
+        certbot_server: "{{ __verify_case['vars']['certbot_server'] | default('https://pebble:14000/dir') }}"
+        certbot_agree_tos: "{{ __verify_case['vars']['certbot_agree_tos'] }}"
+        certbot_certificates: "{{ __verify_case['vars']['certbot_certificates'] | default([]) }}"
+
+    - name: Fail because the role accepted the input
+      ansible.builtin.fail:
+        msg: The role accepted input it must refuse.
+  rescue:
+    - name: Check that the role stopped at the expected check
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_task['name'] == __verify_case['task']
+        fail_msg: The role stopped at "{{ ansible_failed_task['name'] }}" instead.
+        quiet: true

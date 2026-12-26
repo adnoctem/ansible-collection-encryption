@@ -1,0 +1,26 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+# Each test system requests a certificate for its own names from Pebble,
+# which validates the webroot challenge against the system's web server.
+- name: Converge
+  hosts: molecule
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Apply the certbot role
+      ansible.builtin.include_role:
+        name: adnoctem.encryption.certbot
+      vars:
+        certbot_server: https://pebble:14000/dir
+        certbot_agree_tos: true
+        certbot_email: hostmaster@example.org
+        certbot_certificates:
+          - name: web
+            domains:
+              - "{{ inventory_hostname }}.example"
+              - www.{{ inventory_hostname }}.example
+            webroot: /srv/www
+        certbot_reload_services:
+          - molecule-web.service

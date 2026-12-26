@@ -1,0 +1,29 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+# The directory URL of the ACME CA. Let's Encrypt's production service by
+# default; its staging service is
+# https://acme-staging-v02.api.letsencrypt.org/directory.
+certbot_server: https://acme-v02.api.letsencrypt.org/directory
+
+# Accept the CA's terms of service on registration. The role stops while
+# it is false and a certificate is requested.
+certbot_agree_tos: false
+
+# Contact address for the ACME account. Empty registers without one.
+certbot_email: ""
+
+# The key type of new certificates: ecdsa or rsa.
+certbot_key_type: ecdsa
+
+# The certificates to request, renew or delete. See the argument
+# specification for the keys of each entry.
+certbot_certificates: []
+
+# Services to reload, or restart when they cannot reload, after a
+# certificate is issued or renewed.
+certbot_reload_services: []
+
+# certbot_dns_cloudflare_api_token has no default. It is required when a
+# certificate uses the dns-cloudflare challenge.

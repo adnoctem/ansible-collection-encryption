@@ -1,0 +1,226 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+- name: Verify the certificate
+  hosts: molecule
+  gather_facts: false
+  vars:
+    __verify_live: /etc/letsencrypt/live/web
+  tasks:
+    - name: Read the certificate
+      ansible.builtin.command:
+        argv: [openssl, x509, -in, "{{ __verify_live }}/cert.pem", -noout, -text]
+      register: __verify_cert
+      changed_when: false
+
+    - name: Check that it covers both names with an ECDSA key
+      ansible.builtin.assert:
+        that:
+          - __verify_cert.stdout is search('DNS:' ~ inventory_hostname ~ '\.example')
+          - __verify_cert.stdout is search('DNS:www\.' ~ inventory_hostname ~ '\.example')
+          - __verify_cert.stdout is search('Public Key Algorithm:\s+id-ecPublicKey')
+        quiet: true
+
+    # Pebble creates a new root at every start and serves it on its
+    # management port.
+    - name: Read Pebble's current root
+      ansible.builtin.uri:
+        url: https://pebble:15000/roots/0
+        return_content: true
+      register: __verify_root
+
+    - name: Write the root for openssl
+      ansible.builtin.copy:
+        content: "{{ __verify_root.content }}"
+        dest: /tmp/pebble-root.pem
+        mode: "0644"
+      changed_when: false
+
+    - name: Check that the chain leads to Pebble's root
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - verify
+          - -CAfile
+          - /tmp/pebble-root.pem
+          - -untrusted
+          - "{{ __verify_live }}/chain.pem"
+          - "{{ __verify_live }}/cert.pem"
+      changed_when: false
+
+    - name: Find the private keys
+      ansible.builtin.find:
+        paths: /etc/letsencrypt/archive/web
+        patterns: privkey*.pem
+      register: __verify_keys
+
+    - name: Check that only root can read the private keys
+      ansible.builtin.assert:
+        that:
+          - __verify_keys.files | length > 0
+          - __verify_keys.files | rejectattr('mode', 'equalto', '0600') | list | length == 0
+          - __verify_keys.files | rejectattr('pw_name', 'equalto', 'root') | list | length == 0
+        quiet: true
+
+    - name: Read the state of the services
+      ansible.builtin.service_facts:
+
+    - name: Check that the renewal timer runs
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['services']['certbot.service'] is defined
+        quiet: true
+
+    - name: Ask systemd whether the renewal timer is enabled and active
+      ansible.builtin.command: # noqa: command-instead-of-module
+        argv: [systemctl, is-enabled, certbot.timer]
+      changed_when: false
+
+    - name: Read the renewal hook
+      ansible.builtin.stat:
+        path: /etc/letsencrypt/renewal-hooks/deploy/50-ansible-reload-services
+      register: __verify_hook
+
+    - name: Check that the hook is an executable root owns
+      ansible.builtin.assert:
+        that:
+          - __verify_hook.stat.exists
+          - __verify_hook.stat.mode == '0755'
+          - __verify_hook.stat.pw_name == 'root'
+        quiet: true
+
+    # A renewal through the stored configuration, the way the timer runs it,
+    # with the webroot challenge and the hook. --dry-run alone would go to
+    # Let's Encrypt's staging service, so the server is named.
+    - name: Renew the certificate as a dry run
+      ansible.builtin.command:
+        argv:
+          - certbot
+          - renew
+          - --dry-run
+          - --server
+          - https://pebble:14000/dir
+          - --no-random-sleep-on-renew
+          - --run-deploy-hooks
+      register: __verify_renew
+      changed_when: false
+
+    - name: Check that the dry run renewed it
+      ansible.builtin.assert:
+        that:
+          - __verify_renew.stdout is search('Congratulations, all simulated renewals succeeded')
+        quiet: true
+
+- name: Verify the standalone challenge and deletion
+  hosts: molecule
+  gather_facts: true
+  vars:
+    __verify_common:
+      certbot_server: https://pebble:14000/dir
+      certbot_agree_tos: true
+  tasks:
+    # standalone answers on port 80 itself.
+    - name: Stop the web server
+      ansible.builtin.systemd_service:
+        name: molecule-web.service
+        state: stopped
+
+    - name: Request a certificate with the standalone challenge
+      ansible.builtin.include_role:
+        name: adnoctem.encryption.certbot
+      vars:
+        certbot_server: "{{ __verify_common['certbot_server'] }}"
+        certbot_agree_tos: true
+        certbot_certificates:
+          - name: direct
+            domains: ["{{ inventory_hostname }}.example"]
+            challenge: standalone
+
+    - name: Read the standalone certificate
+      ansible.builtin.stat:
+        path: /etc/letsencrypt/live/direct/fullchain.pem
+      register: __verify_direct
+
+    - name: Delete the standalone certificate
+      ansible.builtin.include_role:
+        name: adnoctem.encryption.certbot
+      vars:
+        certbot_server: "{{ __verify_common['certbot_server'] }}"
+        certbot_agree_tos: true
+        certbot_certificates:
+          - name: direct
+            state: absent
+
+    - name: Read the renewal configuration of the deleted certificate
+      ansible.builtin.stat:
+        path: /etc/letsencrypt/renewal/direct.conf
+      register: __verify_deleted
+
+    - name: Check that the certificate was issued and deleted again
+      ansible.builtin.assert:
+        that:
+          - __verify_direct.stat.exists
+          - not __verify_deleted.stat.exists
+        quiet: true
+
+    # The token is fake: the configuration tasks write it, and no request is
+    # made that would send it to Cloudflare.
+    - name: Write the Cloudflare credentials
+      ansible.builtin.include_role:
+        name: adnoctem.encryption.certbot
+        tasks_from: configure.yml
+      vars:
+        certbot_certificates:
+          - name: zone
+            domains: ["*.{{ inventory_hostname }}.example"]
+            challenge: dns-cloudflare
+        certbot_dns_cloudflare_api_token: molecule-not-a-token
+
+    - name: Read the credentials file
+      ansible.builtin.stat:
+        path: /etc/letsencrypt/cloudflare.ini
+      register: __verify_credentials
+
+    - name: Read the token line
+      ansible.builtin.command:
+        argv: [grep, -c, "^dns_cloudflare_api_token = molecule-not-a-token$", /etc/letsencrypt/cloudflare.ini]
+      changed_when: false
+
+    - name: Check that only root can read the credentials
+      ansible.builtin.assert:
+        that:
+          - __verify_credentials.stat.mode == '0600'
+          - __verify_credentials.stat.pw_name == 'root'
+        quiet: true
+
+- name: Verify the refusals
+  hosts: molecule
+  gather_facts: true
+  tasks:
+    - name: Run the role with each input it must refuse
+      ansible.builtin.include_tasks: tasks/refuse.yml
+      loop:
+        - task: Stop unless the CA is reached over HTTPS and its terms are accepted
+          vars:
+            certbot_agree_tos: false
+            certbot_certificates: [{ name: web, domains: [a.example], webroot: /srv/www }]
+        - task: Stop unless the CA is reached over HTTPS and its terms are accepted
+          vars:
+            certbot_server: http://pebble:14000/dir
+            certbot_agree_tos: true
+        - task: Stop if a certificate is malformed
+          vars:
+            certbot_agree_tos: true
+            certbot_certificates: [{ name: web, domains: ["*.a.example"], webroot: /srv/www }]
+        - task: Stop if a certificate is malformed
+          vars:
+            certbot_agree_tos: true
+            certbot_certificates: [{ name: ../web, domains: [a.example], webroot: /srv/www }]
+        - task: Stop if the Cloudflare API token is missing
+          vars:
+            certbot_agree_tos: true
+            certbot_certificates: [{ name: zone, domains: ["*.a.example"], challenge: dns-cloudflare }]
+      loop_control:
+        loop_var: __verify_case
+        label: "{{ __verify_case['task'] }}"

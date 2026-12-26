@@ -1,0 +1,15 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+- name: Check the host and the certificates before any change
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Install certbot
+  ansible.builtin.import_tasks: install.yml
+
+- name: Write the DNS credentials and the renewal hook
+  ansible.builtin.import_tasks: configure.yml
+
+- name: Request and delete the certificates
+  ansible.builtin.import_tasks: certificates.yml

@@ -1,0 +1,44 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+- name: Write the Cloudflare API token for certbot
+  ansible.builtin.template:
+    src: cloudflare.ini.j2
+    dest: "{{ __certbot_cloudflare_credentials }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: __certbot_uses_cloudflare
+  no_log: true
+
+- name: Remove the Cloudflare API token when no certificate uses it
+  ansible.builtin.file:
+    path: "{{ __certbot_cloudflare_credentials }}"
+    state: absent
+  when: not __certbot_uses_cloudflare
+
+# certbot runs the scripts in this directory after every renewal. The role
+# reloads the services itself after a certificate it requests.
+- name: Create the directory of the renewal hooks
+  ansible.builtin.file:
+    path: "{{ __certbot_deploy_hook | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the hook that reloads the services after a renewal
+  ansible.builtin.template:
+    src: reload-services.sh.j2
+    dest: "{{ __certbot_deploy_hook }}"
+    owner: root
+    group: root
+    mode: "0755"
+  when: certbot_reload_services | length > 0
+
+- name: Remove the hook when no service is to be reloaded
+  ansible.builtin.file:
+    path: "{{ __certbot_deploy_hook }}"
+    state: absent
+  when: certbot_reload_services | length == 0

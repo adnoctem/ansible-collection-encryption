@@ -1,0 +1,12 @@
+---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
+# reload-or-restart, which the systemd_service module does not offer:
+# services such as nginx reload their certificates without dropping
+# connections, and others restart.
+- name: Reload the services that use the certificates
+  ansible.builtin.command: # noqa: command-instead-of-module
+    argv: "{{ ['systemctl', 'reload-or-restart'] + certbot_reload_services }}"
+  changed_when: true
+  when: certbot_reload_services | length > 0
