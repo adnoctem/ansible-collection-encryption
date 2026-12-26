@@ -81,7 +81,7 @@ acme_apps:
 
 ## License
 
-Proprietary
+MIT
 
 ## Author Information
 
