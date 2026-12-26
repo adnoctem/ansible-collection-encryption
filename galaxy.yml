@@ -1,29 +1,47 @@
 ---
+# Copyright Ad Noctem Collective
+# SPDX-License-Identifier: MIT
+
 namespace: adnoctem
 name: encryption
-version: 0.0.1
+# Set by scripts/release-create.sh when a release is prepared.
+version: 0.1.0
 readme: README.md
 authors:
-  - Maximilian Gindorfer <info@mvprowess.com>
-description: Ansible collection for TLS certificates
-license_file: "LICENSE"
+  - Ad Noctem Collective
+  - MVProwess <info@mvprowess.com>
+description: Ansible roles that request and renew TLS certificates on Debian and Ubuntu servers with certbot
+license:
+  - MIT
 tags:
-  - encryption
-  - security
-  - hardening
+  - certbot
+  - letsencrypt
+  - acme
   - tls
-  - ssl
-  - ssh
-dependencies:
-  community.general: ">=7.1.0"
+  - security
+dependencies: {}
 repository: https://github.com/adnoctem/ansible-collection-encryption
-documentation: https://github.com/adnoctem/ansible-collection-encryption
-homepage: https://github.com/adnoctem
+documentation: https://github.com/adnoctem/ansible-collection-encryption/blob/main/docs/USAGE.md
+homepage: https://github.com/adnoctem/ansible-collection-encryption
 issues: https://github.com/adnoctem/ansible-collection-encryption/issues
+# The archive holds the roles, the metadata and the documents a user reads;
+# everything that only develops or tests the collection stays out.
 build_ignore:
-  - .gitignore
-  - LICENSE
-  - Makefile
-  - AUTHORS
-  - .vscode
+  - .cache
   - .github
+  - .gitignore
+  - .pre-commit-config.yaml
+  - .releaserc
+  - .venv
+  - AGENTS.md
+  - Makefile
+  - dist
+  - docs/AGENTS.md
+  - docs/CONTRIBUTING.md
+  - docs/TODO.md
+  - extensions
+  - pyproject.toml
+  - scripts
+  - secrets
+  - tests
+  - uv.lock
